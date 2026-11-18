@@ -54,8 +54,23 @@ def test_every_skill_the_kit_names_is_in_it() -> None:
     agents = (TEMPLATE / "kit/AGENTS.md").read_text()
     skills = sorted(path.parent.name for path in (TEMPLATE / "kit/.agents/skills").glob("*/SKILL.md"))
     assert skills == sorted([
-        "adopt", "ask-tree", "detach", "digest-source", "publish-finding",
+        "ask-tree", "digest-source", "publish-finding",
         "review-finding", "spawn", "start-inquiry", "update-wiki",
     ])
     for name in skills:
         assert f"`{name}`" in agents
+
+
+def test_init_in_a_parents_inquiries_makes_a_sub_inquiry_of_its_own_work(tmp_path: Path) -> None:
+    kit.init(tmp_path, "Does the vessel burst?")
+    child = tmp_path / "inquiries" / "dome"
+
+    lines, ok = kit.init(child, "Does the dome hold?")
+
+    assert ok, lines
+    assert "a sub-inquiry" in lines[0]
+    made = sorted(path.relative_to(child).as_posix() for path in child.rglob("*") if path.is_file())
+    assert "inquiry.yaml" in made and "PLAN.md" in made and "docs/wiki/index.md" in made
+    assert not [name for name in made if name.startswith(kit.ROOT_ONLY)]
+    data = yaml.safe_load((child / "inquiry.yaml").read_text())
+    assert data == {"question": "Does the dome hold?", "open": [], "rule_packs": []}

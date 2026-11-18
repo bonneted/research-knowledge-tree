@@ -19,17 +19,11 @@ An inquiry with no parent.
 _Avoid_: hub, main repo
 
 **Sub-inquiry**:
-An inquiry whose question is part of its parent's; cloned into the parent's `inquiries/<name>/`.
+An inquiry whose question is part of its parent's; the folder `inquiries/<name>/` of its parent, in the same repository.
 _Avoid_: child repo, study
 
 **Spawn**:
 Creating a sub-inquiry from the parent's kit (zooming in).
-
-**Adopt**:
-Making an existing inquiry a sub-inquiry of a new or existing parent (zooming out). Merging two inquiries is a new root and two adopts.
-
-**Detach**:
-Undoing an adopt: the inquiry becomes a root again, keeping a copy of the constraints it inherited.
 
 **Route**:
 A sub-inquiry's entry in its parent's index: its question, status, and what to dive there for.

@@ -31,6 +31,8 @@ Fixed before a confirm phase's first run and approved by the user (rule 12); wit
 
 ## Phases
 
+A phase's Status starts with one word, `planned`, `running`, `done`, `skipped` or `abandoned`, then any text (`done 2026-10-30, see [the note](docs/wiki/phases/01-slug.md)`); `rkt check` and `rkt map` read it.
+
 | Phase | Type | Level | Budget | Spent | Question | Status |
 |---|---|---|---|---|---|---|
 

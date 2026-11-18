@@ -1,6 +1,6 @@
-"""`rkt fetch --tree`, driven end to end in a temporary tree (see `conftest.py`).
+"""`rkt fetch`, driven end to end in a temporary tree (see `conftest.py`).
 
-Each test writes resource manifests into the inquiries, runs `rkt fetch --tree` from the
+Each test writes the tree's resource manifest at the root, runs `rkt fetch` from the
 root inquiry, and checks only the pool, output and exit code.
 """
 
@@ -65,19 +65,6 @@ def test_fetch_clones_a_code_resource_at_its_pinned_commit(synced: Tree) -> None
     assert "code/phd-code cloned" in result.stdout
 
 
-def test_code_resource_is_cloned_once_for_the_whole_tree(
-    synced: Tree,
-) -> None:
-    url, first = code_remote(synced, "phd-code")
-    for folder in (synced.root, synced.child):
-        write_resources(folder, code=[("phd-code", url, first)])
-
-    result = synced.fetch()
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.count("code/phd-code cloned") == 1
-
-
 def test_second_fetch_leaves_the_clone_alone_without_its_remote(
     synced: Tree,
 ) -> None:
@@ -117,29 +104,6 @@ def test_bumped_pin_moves_the_clone_to_it(synced: Tree) -> None:
     clone = synced.pool / "code" / "phd-code"
     assert git("rev-parse", "HEAD", cwd=clone) == newer
     assert f"code/phd-code moved to {newer[:12]}" in result.stdout
-
-
-def test_clone_follows_the_newest_pin_of_the_tree(synced: Tree) -> None:
-    url, first = code_remote(synced, "phd-code")
-    newer = push_commit(synced, "phd-code")
-    write_resources(synced.hub, code=[("phd-code", url, newer)])
-    study = synced.child
-    write_resources(study, code=[("phd-code", url, first)])
-
-    result = synced.fetch()
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    clone = synced.pool / "code" / "phd-code"
-    assert git("rev-parse", "HEAD", cwd=clone) == newer
-    assert result.stdout.count("code/phd-code cloned") == 1
-    line = next(
-        line
-        for line in result.stdout.splitlines()
-        if line.startswith("demo/framework:")
-    )
-    assert (
-        f"code/phd-code is at newer {newer[:12]}, this repository pins {first}" in line
-    )
 
 
 def test_clone_with_uncommitted_changes_is_not_moved(synced: Tree) -> None:
@@ -232,9 +196,7 @@ def test_missing_documents_and_data_are_listed_with_a_command_that_copies_them_i
     synced: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (synced.hub / "references.bib").write_text(BIBLIOGRAPHY)
-    study = synced.child
-    (study / "references.bib").write_text(BIBLIOGRAPHY)
-    write_resources(study, data=[("plate.h5", ABC)])
+    write_resources(synced.hub, data=[("plate.h5", ABC)])
     (synced.pool / "papers").mkdir()
     (synced.pool / "papers" / "raissi2019.pdf").write_text("pdf")
     laptop = synced.tmp / "laptop-pool"
@@ -249,8 +211,7 @@ def test_missing_documents_and_data_are_listed_with_a_command_that_copies_them_i
     result = synced.fetch()
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "demo: 1 missing" in result.stdout
-    assert "demo/framework: 2 missing" in result.stdout
+    assert "demo: 2 missing" in result.stdout
     command = result.stdout[result.stdout.index("rsync") :]
     assert f"compute:{synced.pool}/" in command
     # Run on the laptop; on one machine, the copy is local.

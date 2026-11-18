@@ -1,6 +1,6 @@
 [project]
 name = "research-knowledge-tree"
-version = "2.0.2"
+version = "3.0.0"
 description = "The kit of the knowledge tree, and rkt: references, resources and checks of an inquiry"
 requires-python = ">=3.11"
 dependencies = ["pyyaml"]

@@ -100,16 +100,6 @@ def test_document_already_in_the_pool_is_not_asked_for(synced: Tree) -> None:
     assert "raissi2019" not in source.asked
 
 
-def test_document_listed_twice_is_asked_for_once(synced: Tree) -> None:
-    (synced.child / "references.bib").write_text(BIBLIOGRAPHY)
-    source = Fake("a")
-
-    lines, _ = fetch(inquiry.tree(inquiry.load(synced.root)), [source])
-
-    assert source.asked.count("raissi2019") == 1
-    assert "demo/framework: 3 missing" in lines
-
-
 def test_bibliography_identifiers_are_read() -> None:
     entries = retrieve.entries(
         BIBLIOGRAPHY

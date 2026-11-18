@@ -2,7 +2,7 @@
 
 The entry to what this inquiry knows. Its question is in [inquiry.yaml](../../inquiry.yaml), its plan in [PLAN.md](../../PLAN.md), its terms in [GLOSSARY.md](../../GLOSSARY.md). Every note is reachable from here.
 
-<!-- Parent: [<parent name>](../../../../docs/wiki/index.md) — only when inquiry.yaml names one. -->
+<!-- Parent: [<parent name>](../../../../docs/wiki/index.md) — in a sub-inquiry only. -->
 
 ## Findings
 

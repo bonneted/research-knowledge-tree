@@ -1,8 +1,8 @@
 """The temporary knowledge tree every `rkt` test drives.
 
-A root inquiry, `demo`, made from the kit by `rkt init`, with one sub-inquiry,
-`framework`, cloned into its `inquiries/`. Local bare repositories stand in for the
-forge; the pool is a folder of the temporary directory.
+One repository: a root inquiry, `demo`, made from the kit by `rkt init`, with one
+sub-inquiry, `framework`, made by `rkt init` in its `inquiries/`. Local bare repositories
+stand in for the forge; the pool is a folder of the temporary directory.
 """
 
 import subprocess
@@ -69,32 +69,25 @@ def commit_all(folder: Path, message: str = "Work") -> str:
 
 
 class Tree:
-    """A root inquiry and one sub-inquiry, each a git repository made from the kit."""
+    """A knowledge tree in one git repository: a root inquiry and one sub-inquiry."""
 
     def __init__(self, tmp: Path) -> None:
         self.tmp = tmp
         self.remotes = tmp / "remotes"
         self.remotes.mkdir()
-        self.root = tmp / "demo"
         self.pool = tmp / "pool"
         self.pool.mkdir()
-        self.urls = {name: make_remote(self.remotes, name) for name in ("demo", "framework")}
-        self.root = self._inquiry(tmp / "demo", "demo", "What does the demo show?")
-        self.child = self._inquiry(
-            self.root / "inquiries" / "framework", "framework", "Does the framework hold?"
-        )
-        write_yaml(self.root / "inquiry.yaml", zotero_collection="demo",
-                   inquiries=[{"name": "framework", "url": self.urls["framework"]}])
-        write_yaml(self.child / "inquiry.yaml", zotero_collection="demo/framework",
-                   parent=self.urls["demo"])
-        self.route()
-
-    def _inquiry(self, folder: Path, name: str, question: str) -> Path:
-        git("clone", "--quiet", self.urls[name], str(folder), cwd=self.tmp)
-        lines, ok = kit.init(folder, question)
+        self.urls = {"demo": make_remote(self.remotes, "demo")}
+        self.root = tmp / "demo"
+        git("clone", "--quiet", self.urls["demo"], str(self.root), cwd=tmp)
+        lines, ok = kit.init(self.root, "What does the demo show?")
         assert ok, lines
-        commit_all(folder, "Start the inquiry")
-        return folder
+        write_yaml(self.root / "inquiry.yaml", zotero_collection="demo")
+        self.child = self.root / "inquiries" / "framework"
+        lines, ok = kit.init(self.child, "Does the framework hold?")
+        assert ok, lines
+        self.route()
+        commit_all(self.root, "Start the tree")
 
     @property
     def hub(self) -> Path:
@@ -124,7 +117,7 @@ class Tree:
         )
 
     def fetch(self) -> subprocess.CompletedProcess[str]:
-        return self.run("fetch", "--tree")
+        return self.run("fetch")
 
 
 @pytest.fixture
