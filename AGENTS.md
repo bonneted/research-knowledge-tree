@@ -4,7 +4,7 @@ This repository is the template of the knowledge tree: the kit an inquiry carrie
 
 ## Working on the template
 
-- **`kit/`** is exactly what a new inquiry contains. `rkt init` copies it into an empty folder; `spawn` copies a parent's. Keep it free of any inquiry's names, and minimal: a mechanism an agent can rebuild from a rule does not belong in it. A change to a rule or a skill is a change to every future inquiry: record why in an ADR when it is hard to reverse.
+- **`kit/`** is exactly what a new tree's root contains. `rkt init` copies it into an empty folder, and into a parent's `inquiries/<name>/` only the files of an inquiry's own work (`kit.ROOT_ONLY` lists the rest). Keep it free of any inquiry's names, and minimal: a mechanism an agent can rebuild from a rule does not belong in it. A change to a rule or a skill is a change to every future inquiry: record why in an ADR when it is hard to reverse.
 - **`kit/AGENTS.md`** holds the core rules. Their numbers are cited by the rule packs, the skills, the finding format and `PLAN.md`: renumbering one means updating them all (`grep -rn "rule [0-9]" kit/`).
-- **`tools/`** is the `rkt` package (`init`, `refs`, `fetch`, `check`, and the rigour pack's `freeze`; the stamp is kit code, `kit/rules/rigour/study/`). Run `uv run python -m pytest` and `uvx ruff check` before a commit.
+- **`tools/`** is the `rkt` package (`init`, `refs`, `fetch`, `check`, `map`, and the rigour pack's `freeze`; the stamp is kit code, `kit/rules/rigour/study/`). Run `uv run python -m pytest` and `uvx ruff check` before a commit.
 - The README is for someone who has never seen the template: start from the thesis, keep the five-minute path first.

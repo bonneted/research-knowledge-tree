@@ -1,5 +1,7 @@
 # Sub-inquiries are nested, gitignored clones, and the folder tree is the knowledge tree
 
+Superseded by [ADR-0016](0016-one-repository-per-tree.md): sub-inquiries are folders of one repository. The folder tree is still the knowledge tree.
+
 A sub-inquiry is cloned into its parent's `inquiries/<name>/`, which the parent's git ignores; the parent's `inquiry.yaml` lists each with its URL. `../..` from a child's root is always its parent, so an agent walks the tree without reading configuration, and opening the root in Obsidian makes the tree one vault. Each inquiry stays an independent repository that works standalone; it knows a parent only through the optional `parent` of its `inquiry.yaml`.
 
 Zooming in is **spawn**; zooming out is **adopt** (clone an existing inquiry under a new or existing parent); merging two repositories is a new root and two adopts; **detach** reverses adopt, the child keeping a copy of every inherited constraint it relied on.

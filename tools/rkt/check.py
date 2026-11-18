@@ -1,7 +1,6 @@
 """`rkt check`: what a machine can tell of whether an inquiry keeps the kit's rules.
 
-Each check reads only the inquiry's files, the clones of its parent and sub-inquiries
-where they are present, and conda; nothing goes to the network. A `FAILED` line breaks
+Each check reads only the tree's files and conda; nothing goes to the network. A `FAILED` line breaks
 a rule, a `WARNING` line may (the number heuristic, a confirm phase not frozen yet).
 """
 
@@ -17,7 +16,6 @@ import yaml
 
 from rkt import inquiry as inquiries
 from rkt import protocol, resources
-from rkt.git import GitError, git
 from rkt.inquiry import CHILDREN, Inquiry
 
 FINDINGS = "docs/findings"
@@ -39,24 +37,21 @@ KINDS = {
     "source": ("citekey", "page"),
     "measurement": ("dataset", "sha256", "phase"),
     "legacy": ("commit", "note"),
-    "sub-inquiry": ("finding", "status"),
+    "sub-inquiry": ("finding",),
 }
 # Evidence that can make a finding `confirmed`, from a confirm phase.
 CONFIRMING = ("run", "derivation", "reproduction", "measurement")
-# Fields that must be permalinks at a commit.
-PERMALINKS = {
+# Fields that name a file of the inquiry, by its path from the inquiry's folder. A URL
+# there (a permalink from before the tree was one repository) is taken as it is.
+PATHS = {
     "run": ("note",),
     "derivation": ("derivation", "check"),
-    "legacy": ("commit", "note"),
     "sub-inquiry": ("finding",),
 }
+# The first word of a phase's Status cell in `PLAN.md`.
+PHASE_STATUSES = ("planned", "running", "done", "skipped", "abandoned")
 # A bibliography field that identifies a reference (rule 8).
 IDENTIFIERS = ("doi", "eprint", "url", "isbn")
-_PERMALINK = re.compile(
-    # GitLab's `/-/blob/<sha>/…`, or GitHub's `/blob/<sha>/…`.
-    r"(?P<url>[a-z][a-z+.-]*://\S+?)(?:/-)?/(?P<kind>blob|tree|commit)/(?P<sha>[0-9a-f]{7,40})"
-    r"(?:/(?P<path>[^\s#?)]*))?"
-)
 _PHASE = re.compile(r"\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*")
 _PHASE_NOTE = re.compile(r"docs/wiki/phases/(\d{2}-[a-z0-9-]+)\.md")
 _GROUP = re.compile(r"\[[^\[\]]*@[^\[\]]*\]")
@@ -129,9 +124,7 @@ class _Tree:
     def __init__(self, inquiry: Inquiry) -> None:
         self.root = inquiry.path.resolve()
         self.parent = inquiry.parent_path.resolve() if inquiry.parent_path else None
-        self.children = {
-            child.name: (self.root / CHILDREN / child.name) for child in inquiry.children
-        }
+        self.children = {child.name: child.resolve() for child in inquiry.children}
 
     def home(self, target: Path) -> tuple[str, Path] | None:
         """Where a link's target lies, `self`, `parent` or `child`, and that inquiry's
@@ -142,12 +135,8 @@ class _Tree:
         for path in self.children.values():
             if _own(path, target):
                 return "child", path
-        parent = self.parent
-        # A parent not checked out: two folders up from an inquiry in `inquiries/`.
-        if parent is None and self.root.parent.name == CHILDREN:
-            parent = self.root.parent.parent
-        if parent is not None and _own(parent, target):
-            return "parent", parent
+        if self.parent is not None and _own(self.parent, target):
+            return "parent", self.parent
         return None
 
 
@@ -182,10 +171,8 @@ def _targets(inquiry: Inquiry, note: Path, report: Report) -> list[Path]:
                 )
                 continue
             home, folder = found_home
-            # The pool, and an inquiry not checked out, cannot be read: trust the link.
-            if not (folder / inquiries.FILENAME).is_file() or (
-                resolved.relative_to(folder).parts[:1] == ("resources",)
-            ):
+            # The pool cannot be read: trust the link.
+            if resolved.relative_to(folder).parts[:1] == ("resources",):
                 continue
             if not resolved.exists():
                 report.failures.append(f"{where}:{number}: {target} does not exist")
@@ -217,6 +204,8 @@ def _links(inquiry: Inquiry, report: Report) -> None:
                 todo.append(target)
     for folder in (WIKI, FINDINGS):
         for note in _notes(inquiry.path, folder):
+            if folder == FINDINGS and note.name == "finding-format.md":
+                continue  # the tree's format, at the root: named in every findings index
             if note.resolve() not in seen:
                 report.failures.append(
                     f"{_relative(inquiry, note)} is not reachable from {ENTRY}: "
@@ -236,7 +225,7 @@ def _section(text: str, heading: str) -> str:
 
 
 def _routes(inquiry: Inquiry, report: Report) -> None:
-    """The entry index routes to each sub-inquiry of `inquiry.yaml`, and to no other."""
+    """The entry index routes to each sub-inquiry folder, and to no other."""
     entry = inquiry.path / ENTRY
     if not entry.is_file():
         return
@@ -249,7 +238,7 @@ def _routes(inquiry: Inquiry, report: Report) -> None:
         )
     for name in sorted(routed - listed):
         report.failures.append(
-            f"{ENTRY}: routes to {name}, which {inquiries.FILENAME} does not list"
+            f"{ENTRY}: routes to {name}, which is no sub-inquiry in {CHILDREN}/"
         )
 
 
@@ -271,13 +260,8 @@ def _entries(folder: Path) -> dict[str, str]:
 
 
 def _known(inquiry: Inquiry) -> set[str]:
-    """The citekeys a note of `inquiry` may cite: its own, and its ancestors' present ones."""
-    known = set(_entries(inquiry.path))
-    folder = inquiry.parent_path
-    while folder is not None:
-        known |= set(_entries(folder))
-        folder = inquiries.load(folder).parent_path
-    return known
+    """The citekeys a note of `inquiry` may cite: the tree's, in the root's bibliography."""
+    return set(_entries(inquiries.root(inquiry.path)))
 
 
 def _identifiers(inquiry: Inquiry, report: Report) -> None:
@@ -336,70 +320,17 @@ def _front_matter(text: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _commit_exists(clone: Path, sha: str, path: str | None) -> bool:
-    try:
-        git("cat-file", "-e", f"{sha}^{{commit}}", cwd=clone)
-        if path:
-            git("cat-file", "-e", f"{sha}:{path}", cwd=clone)
-    except GitError:
-        return False
-    return True
+def _external(value: object) -> bool:
+    return bool(_EXTERNAL.match(str(value)))
 
 
-def _show(clone: Path, sha: str, path: str) -> str | None:
-    try:
-        return git("show", f"{sha}:{path}", cwd=clone)
-    except GitError:
-        return None
+def _status_of(path: Path) -> str | None:
+    """The status a finding note declares, read now."""
+    data = _front_matter(path.read_text(encoding="utf-8")) if path.is_file() else None
+    return (data or {}).get("status")
 
 
-def _phase_type(clone: Path, sha: str, phase: str) -> str | None:
-    """The type a phase's configuration declares at a commit, or None if it cannot be read."""
-    try:
-        config = yaml.safe_load(_show(clone, sha, f"phases/{phase}/{protocol.CONFIG}") or "") or {}
-    except yaml.YAMLError:
-        return None
-    return config.get("type") if isinstance(config, dict) else None
-
-
-def _origin(folder: Path) -> str | None:
-    try:
-        return git("remote", "get-url", "origin", cwd=folder).strip()
-    except GitError:
-        return None
-
-
-class _Clones:
-    """Evidence permalinks checked against the clones of the inquiry and its sub-inquiries."""
-
-    def __init__(self, inquiry: Inquiry) -> None:
-        self.clones: dict[str, Path] = {}
-        for url, path in [
-            (_origin(inquiry.path), inquiry.path),
-            *((child.url, inquiry.child_path(child.name)) for child in inquiry.children),
-        ]:
-            if url and (path / ".git").exists():
-                self.clones[url.removesuffix(".git")] = path
-
-    def check(self, value: str, where: str, report: Report) -> list[tuple[Path, str, str]]:
-        """Check every permalink in `value`; returns the readable ones as (clone, sha, path)."""
-        found = []
-        for match in _PERMALINK.finditer(value):
-            clone = self.clones.get(match["url"].removesuffix(".git"))
-            if clone is None:
-                continue
-            path = match["path"] if match["kind"] == "blob" else None
-            if not _commit_exists(clone, match["sha"], path):
-                report.failures.append(
-                    f"{where}: {match['sha'][:12]}{':' + path if path else ''} is not in "
-                    f"the clone of {clone.name}: a wrong permalink, or pull it"
-                )
-                continue
-            found.append((clone, match["sha"], match["path"] or ""))
-        return found
-
-
-def _evidence_item(item: object, where: str, clones: _Clones, report: Report) -> str | None:
+def _evidence_item(inquiry: Inquiry, item: object, where: str, report: Report) -> str | None:
     """Check one evidence item; returns its phase type when it counts toward `confirmed`,
     or `sub-inquiry:<status>` for a child's finding.
     """
@@ -417,53 +348,59 @@ def _evidence_item(item: object, where: str, clones: _Clones, report: Report) ->
     if "phase" in KINDS[kind] and phase not in PHASE_TYPES:
         report.failures.append(f"{where}: phase is {phase!r}, not explore or confirm")
         return None
-    if kind == "sub-inquiry" and item["status"] not in STATUSES:
-        report.failures.append(f"{where}: status is {item['status']!r}, not a finding status")
+    for name in PATHS.get(kind, ()):
+        value = str(item[name])
+        if _external(value):
+            continue
+        if not (inquiry.path / value).is_file():
+            report.failures.append(f"{where}: {name} {value} does not exist in this inquiry")
+            continue
+        # The phase a run's note belongs to declares its type in its configuration.
+        if kind == "run" and (note := _PHASE_NOTE.fullmatch(value)):
+            config = inquiry.path / "phases" / note[1] / protocol.CONFIG
+            try:
+                declared = (yaml.safe_load(config.read_text(encoding="utf-8")) or {}).get("type")
+            except (OSError, yaml.YAMLError, AttributeError):
+                declared = None
+            if declared is not None and declared != phase:
+                report.failures.append(
+                    f"{where}: says phase {phase}, but phase {note[1]} is {declared}"
+                )
+    if kind != "sub-inquiry":
+        return phase if kind in CONFIRMING else None
+    finding = str(item["finding"])
+    if _external(finding):
+        # A permalink from before the tree was one repository carries the status it cited.
+        status = item.get("status")
+        return f"sub-inquiry:{status}" if status in STATUSES else None
+    parts = Path(finding).parts
+    if len(parts) < 4 or parts[0] != CHILDREN or parts[2:4] != ("docs", "findings"):
+        report.failures.append(
+            f"{where}: a sub-inquiry finding is {CHILDREN}/<child>/{FINDINGS}/<slug>.md"
+        )
         return None
-    for field in PERMALINKS.get(kind, ()):
-        if not _PERMALINK.search(str(item[field])):
-            report.failures.append(
-                f"{where}: {field} must be a permalink at a commit (/blob/<sha>/... or /-/blob/<sha>/...)"
-            )
-    for value in item.values():
-        for clone, sha, path in clones.check(str(value), where, report):
-            # The phase a run's note belongs to declares its type at that commit.
-            if kind == "run" and (note := _PHASE_NOTE.fullmatch(path)):
-                declared = _phase_type(clone, sha, note[1])
-                if declared is not None and declared != phase:
-                    report.failures.append(
-                        f"{where}: says phase {phase}, but phase {note[1]} is {declared} "
-                        f"at {sha[:12]}"
-                    )
-            # A child's finding is cited with its status at that commit.
-            if kind == "sub-inquiry" and path:
-                child = _front_matter(_show(clone, sha, path) or "") or {}
-                if child.get("status") not in (None, item["status"]):
-                    report.failures.append(
-                        f"{where}: says the sub-inquiry's finding is {item['status']}, "
-                        f"but it is {child.get('status')} at {sha[:12]}"
-                    )
-    if kind == "sub-inquiry":
-        return f"sub-inquiry:{item['status']}"
-    return phase if kind in CONFIRMING else None
+    status = _status_of(inquiry.path / finding)
+    if status in ("retracted", "superseded"):
+        report.warnings.append(
+            f"{where}: rests on {finding}, which is {status} now: revisit this finding"
+        )
+    return f"sub-inquiry:{status}"
 
 
 def _datasets(inquiry: Inquiry) -> dict[str, set[str]]:
-    """The checksums each dataset name has in the tree's resource manifests."""
+    """The checksums each dataset name has in the tree's resource manifest, at the root."""
     found: dict[str, set[str]] = {}
-    for member in inquiries.tree(inquiry):
-        try:
-            listed = resources.load(member.path)
-        except resources.ResourceError:
-            continue
-        for data in listed.data:
-            found.setdefault(data.name, set()).add(data.sha256)
+    try:
+        listed = resources.load(inquiries.root(inquiry.path))
+    except resources.ResourceError:
+        return found
+    for data in listed.data:
+        found.setdefault(data.name, set()).add(data.sha256)
     return found
 
 
 def _findings(inquiry: Inquiry, known: set[str], report: Report) -> None:
     """Each finding's front matter against `docs/findings/finding-format.md`."""
-    clones = _Clones(inquiry)
     datasets = _datasets(inquiry)
     folder = inquiry.path / FINDINGS
     for note in sorted(folder.glob("*.md")) if folder.is_dir() else []:
@@ -479,6 +416,8 @@ def _findings(inquiry: Inquiry, known: set[str], report: Report) -> None:
             report.failures.append(
                 f"{where}: status is {status!r}, not one of {', '.join(STATUSES)}"
             )
+        if not isinstance(data.get("negative", False), bool):
+            report.failures.append(f"{where}: negative is true or false")
         tried = data.get("tried")
         if not isinstance(tried, int) or isinstance(tried, bool) or tried < 1:
             report.failures.append(
@@ -491,7 +430,7 @@ def _findings(inquiry: Inquiry, known: set[str], report: Report) -> None:
             evidence = []
         counted = []
         for index, item in enumerate(evidence):
-            counted.append(_evidence_item(item, f"{where} evidence {index + 1}", clones, report))
+            counted.append(_evidence_item(inquiry, item, f"{where} evidence {index + 1}", report))
             if not isinstance(item, dict):
                 continue
             if (
@@ -507,8 +446,8 @@ def _findings(inquiry: Inquiry, known: set[str], report: Report) -> None:
                 sums = datasets.get(str(item["dataset"]))
                 if sums is None:
                     report.warnings.append(
-                        f"{where} evidence {index + 1}: dataset {item['dataset']} is in "
-                        f"no {resources.FILENAME} of the tree"
+                        f"{where} evidence {index + 1}: dataset {item['dataset']} is not in "
+                        f"the root's {resources.FILENAME}"
                     )
                 elif str(item["sha256"]).lower() not in sums:
                     report.failures.append(
@@ -606,11 +545,12 @@ def _phases(inquiry: Inquiry, rigour: bool, report: Report) -> None:
 
 
 def _rule_packs(inquiry: Inquiry, report: Report) -> None:
-    """Each selected pack is in `rules/`, and every pack the parent selected is kept."""
+    """Each selected pack is in the root's `rules/`, and every pack the parent selected is kept."""
+    rules = inquiries.root(inquiry.path) / "rules"
     for pack in inquiry.rule_packs:
-        if not (inquiry.path / "rules" / f"{pack}.md").is_file():
+        if not (rules / f"{pack}.md").is_file():
             report.failures.append(
-                f"{inquiries.FILENAME} selects the rule pack {pack}, not in rules/"
+                f"{inquiries.FILENAME} selects the rule pack {pack}, not in the root's rules/"
             )
     if inquiry.parent_path is not None:
         parent = inquiries.load(inquiry.parent_path)
@@ -619,6 +559,57 @@ def _rule_packs(inquiry: Inquiry, report: Report) -> None:
                 report.failures.append(
                     f"the parent selects the rule pack {pack}: a sub-inquiry keeps it"
                 )
+
+
+def phase_table(plan: str) -> list[dict[str, str]]:
+    """The rows of the table under `## Phases` of a `PLAN.md`, by lowercase column name."""
+    rows, header = [], None
+    for line in _section(plan, "Phases").splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            if header is not None and rows:
+                break
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if header is None:
+            header = [cell.lower() for cell in cells]
+        elif not all(set(cell) <= set("-: ") for cell in cells):
+            rows.append(dict(zip(header, cells, strict=False)))
+    return rows
+
+
+def phase_status(row: dict[str, str]) -> str:
+    """The first word of a phase's Status cell, lowercased."""
+    words = re.findall(r"[A-Za-z]+", row.get("status", ""))
+    return words[0].lower() if words else ""
+
+
+def _plan(inquiry: Inquiry, report: Report) -> None:
+    """Each phase of the Phases table starts its Status with a known word."""
+    plan_file = inquiry.path / protocol.PLAN
+    if not plan_file.is_file():
+        return
+    for row in phase_table(plan_file.read_text(encoding="utf-8")):
+        if phase_status(row) not in PHASE_STATUSES:
+            report.failures.append(
+                f"{protocol.PLAN}: phase {row.get('phase', '?')}: its Status starts with one "
+                f"of {', '.join(PHASE_STATUSES)}"
+            )
+
+
+def _open(inquiry: Inquiry, report: Report) -> None:
+    """An open sub-question that a sub-inquiry now owns is gone from `open`."""
+    owned = {}
+    for child in inquiry.children:
+        try:
+            owned[" ".join(inquiries.load(child).question.lower().split())] = child.name
+        except inquiries.InquiryError:
+            continue
+    for item in inquiry.open:
+        if name := owned.get(" ".join(item.question.lower().split())):
+            report.warnings.append(
+                f"{inquiries.FILENAME}: the open question is the question of {name}: remove it"
+            )
 
 
 def _conda() -> str | None:
@@ -697,10 +688,13 @@ def check_inquiry(inquiry: Inquiry) -> Report:
     _links(inquiry, report)
     _routes(inquiry, report)
     _citations(inquiry, known, report)
-    _identifiers(inquiry, report)
+    if inquiry.is_root:
+        _identifiers(inquiry, report)
     _findings(inquiry, known, report)
     _phases(inquiry, "rigour" in inquiry.rule_packs, report)
     _rule_packs(inquiry, report)
+    _plan(inquiry, report)
+    _open(inquiry, report)
     if "rigour" in inquiry.rule_packs:
         _environments(inquiry.path, report)
     return report

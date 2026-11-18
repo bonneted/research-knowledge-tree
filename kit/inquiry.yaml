@@ -1,18 +1,17 @@
-# This inquiry's relations, read by rkt and the skills. Prose about them lives in
-# docs/wiki/index.md (the Sub-inquiries section); keep the two in step (rkt check).
+# This inquiry's question and what the tree shares, read by rkt and the skills. The tree is
+# one repository: its sub-inquiries are the folders inquiries/<name>/ holding an
+# inquiry.yaml, routed by prose in docs/wiki/index.md (the Sub-inquiries section).
 
 question: ""            # one question, at any breadth, in one sentence
 
-parent: null            # the parent inquiry's repository URL; null for a root
-
-inquiries: []           # sub-inquiries, cloned into inquiries/<name>/ (out of git)
-#  - name: burst-fdm
-#    url: https://gitlab.example.org/group/burst-fdm.git
-
-zotero_collection: null # e.g. copv/burst-fdm, nested like the tree; null: bib-only
+open: []                # sub-questions no sub-inquiry owns yet; rkt map shows them
+#  - question: How sensitive is burst to winding-angle scatter?
+#    note: why it is open, or what it waits for
 
 rule_packs: []          # packs of rules/ followed besides the core rules, e.g. [rigour, fe-simulation]
 
-kit:                    # where this inquiry's text came from, for upgrades (ask-tree)
+zotero_collection: null # the tree's Zotero collection, e.g. bicycle; null: bib-only
+
+kit:                    # where the tree's kit came from, for upgrades (ask-tree)
   template: https://github.com/bonneted/research-knowledge-tree
-  version: 2.0.2        # the template tag, and the rkt version to run
+  version: 3.0.0        # the template tag, and the rkt version to run

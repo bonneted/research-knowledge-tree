@@ -1,7 +1,9 @@
-"""An inquiry's relations, from its `inquiry.yaml`, and the tree of inquiries below it.
+"""An inquiry, from its `inquiry.yaml`, and the tree of inquiries it belongs to.
 
-An inquiry is a folder holding `inquiry.yaml`. Its sub-inquiries are cloned into its
-`inquiries/<name>/`, so the folder tree is the knowledge tree: a parent is two folders up.
+A tree is one repository. An inquiry is a folder holding `inquiry.yaml`; its sub-inquiries
+are the folders `inquiries/<name>/` that hold one, so the folder tree is the knowledge tree
+and a parent is two folders up. The root holds what the tree shares (the kit, the
+bibliography, the resources, the rule packs); a sub-inquiry holds only its own work.
 """
 
 import re
@@ -21,11 +23,11 @@ class InquiryError(Exception):
 
 
 @dataclass(frozen=True)
-class Child:
-    """A sub-inquiry as its parent's `inquiry.yaml` lists it."""
+class Open:
+    """A sub-question no sub-inquiry owns yet."""
 
-    name: str
-    url: str
+    question: str
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -34,10 +36,10 @@ class Inquiry:
 
     path: Path
     question: str
-    parent: str | None
-    children: tuple[Child, ...]
-    zotero_collection: str | None
-    rule_packs: tuple[str, ...]
+    open: tuple[Open, ...] = ()
+    rule_packs: tuple[str, ...] = ()
+    # The root only: the Zotero collection of the tree's bibliography, and the kit.
+    zotero_collection: str | None = None
     kit: dict = field(default_factory=dict)
     # How the inquiry is named in reports: its path of names from the top of the tree.
     label: str = ""
@@ -46,16 +48,31 @@ class Inquiry:
     def name(self) -> str:
         return self.path.name
 
-    def child_path(self, name: str) -> Path:
-        return self.path / CHILDREN / name
-
     @property
     def parent_path(self) -> Path | None:
         """The parent's folder, when this inquiry sits in one's `inquiries/`."""
-        above = self.path.parent
-        if above.name == CHILDREN and (above.parent / FILENAME).is_file():
-            return above.parent
-        return None
+        return parent_of(self.path)
+
+    @property
+    def is_root(self) -> bool:
+        return self.parent_path is None
+
+    @property
+    def children(self) -> tuple[Path, ...]:
+        """The folders of the sub-inquiries, by name."""
+        folder = self.path / CHILDREN
+        if not folder.is_dir():
+            return ()
+        return tuple(
+            child for child in sorted(folder.iterdir()) if (child / FILENAME).is_file()
+        )
+
+
+def parent_of(folder: Path) -> Path | None:
+    above = folder.parent
+    if above.name == CHILDREN and (above.parent / FILENAME).is_file():
+        return above.parent
+    return None
 
 
 def find(start: Path) -> Path:
@@ -69,6 +86,14 @@ def find(start: Path) -> Path:
     )
 
 
+def root(start: Path) -> Path:
+    """The root of the tree holding `start`."""
+    folder = find(start)
+    while (parent := parent_of(folder)) is not None:
+        folder = parent
+    return folder
+
+
 def _text(path: Path, data: dict, key: str) -> str | None:
     value = data.get(key)
     if value is None or value == "":
@@ -78,32 +103,25 @@ def _text(path: Path, data: dict, key: str) -> str | None:
     return value
 
 
-def _children(path: Path, data: object) -> tuple[Child, ...]:
+def _open(path: Path, data: object) -> tuple[Open, ...]:
     if data is None:
         return ()
     if not isinstance(data, list):
-        raise InquiryError(f"{path}: inquiries must be a list")
-    children = []
+        raise InquiryError(f"{path}: open must be a list")
+    found = []
     for index, entry in enumerate(data):
-        if not (
-            isinstance(entry, dict)
-            and isinstance(entry.get("name"), str)
-            and isinstance(entry.get("url"), str)
-        ):
-            raise InquiryError(f"{path}: inquiries[{index}] needs a name and a url")
-        if not NAME.fullmatch(entry["name"]):
-            raise InquiryError(
-                f"{path}: sub-inquiry name {entry['name']!r} is not lowercase letters "
-                "and digits joined by dashes"
-            )
-        children.append(Child(entry["name"], entry["url"]))
-    names = [child.name for child in children]
-    if duplicates := sorted({name for name in names if names.count(name) > 1}):
-        raise InquiryError(f"{path}: sub-inquiries listed twice: {', '.join(duplicates)}")
-    return tuple(children)
+        if not (isinstance(entry, dict) and isinstance(entry.get("question"), str)):
+            raise InquiryError(f"{path}: open[{index}] needs a question")
+        note = entry.get("note") or ""
+        if not isinstance(note, str):
+            raise InquiryError(f"{path}: open[{index}].note must be text")
+        found.append(Open(entry["question"], note))
+    return tuple(found)
 
 
-_KEYS = {"question", "parent", "inquiries", "zotero_collection", "rule_packs", "kit"}
+_KEYS = {"question", "open", "rule_packs", "zotero_collection", "kit"}
+# What only the root holds: a sub-inquiry shares the root's.
+ROOT_ONLY = ("zotero_collection", "kit")
 
 
 def load(folder: Path, label: str | None = None) -> Inquiry:
@@ -117,6 +135,16 @@ def load(folder: Path, label: str | None = None) -> Inquiry:
         raise InquiryError(f"{path}: expected a mapping")
     if unknown := sorted(set(data) - _KEYS):
         raise InquiryError(f"{path}: unknown keys: {', '.join(unknown)}")
+    if not NAME.fullmatch(folder.name) and parent_of(folder) is not None:
+        raise InquiryError(
+            f"{path}: sub-inquiry name {folder.name!r} is not lowercase letters "
+            "and digits joined by dashes"
+        )
+    misplaced = [key for key in ROOT_ONLY if data.get(key) not in (None, "", {})]
+    if parent_of(folder) is not None and misplaced:
+        raise InquiryError(
+            f"{path}: {', '.join(misplaced)} belong to the root's {FILENAME} only"
+        )
     packs = data.get("rule_packs") or []
     if not isinstance(packs, list) or not all(isinstance(pack, str) for pack in packs):
         raise InquiryError(f"{path}: rule_packs must be a list of pack names")
@@ -126,20 +154,17 @@ def load(folder: Path, label: str | None = None) -> Inquiry:
     return Inquiry(
         path=folder,
         question=_text(path, data, "question") or "",
-        parent=_text(path, data, "parent"),
-        children=_children(path, data.get("inquiries")),
-        zotero_collection=_text(path, data, "zotero_collection"),
+        open=_open(path, data.get("open")),
         rule_packs=tuple(packs),
+        zotero_collection=_text(path, data, "zotero_collection"),
         kit=kit,
         label=label or folder.name,
     )
 
 
 def tree(top: Inquiry) -> list[Inquiry]:
-    """`top` and every sub-inquiry cloned below it, depth first; uncloned ones are skipped."""
+    """`top` and every sub-inquiry below it, depth first."""
     found = [top]
     for child in top.children:
-        folder = top.child_path(child.name)
-        if (folder / FILENAME).is_file():
-            found += tree(load(folder, f"{top.label}/{child.name}"))
+        found += tree(load(child, f"{top.label}/{child.name}"))
     return found

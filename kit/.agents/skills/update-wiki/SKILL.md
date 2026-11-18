@@ -12,9 +12,9 @@ description: Bring the wiki in line with the code and the tree. Use after code c
 5. **New concept.** A method with no note gets one, `docs/wiki/concepts/<name>.md`: what it is, why this inquiry uses it, where it lives in the code, which sources back it. Add its line to `concepts/index.md`.
 6. **Terms.** A term the code and notes now share goes in `GLOSSARY.md` (the `domain-modeling` skill).
 7. **Move up.** A source digest or concept note that another branch of the tree needs moves to the lowest common ancestor of the two:
-   1. In the ancestor, write the note from the original, keeping what both branches share; add it to the ancestor's index for its folder, and the citekey to the ancestor's `references.bib` (`rkt refs add` there).
+   1. In the ancestor, write the note from the original, keeping what both branches share, and add it to the ancestor's index for its folder.
    2. In each branch, keep a short note stating only what that branch takes, linking up to the ancestor's note (`../../docs/wiki/...`, one `../..` per level).
-   3. Rewrite every link to the old note, and commit the ancestor and each branch.
-8. **Check.** Run `rkt check` (in each inquiry you touched) and fix what it reports.
+   3. Rewrite every link to the old note.
+8. **Check.** Run `rkt check`, fix what it reports, and commit.
 
 Done when every change of step 1 is reflected in a note or judged not wiki-worthy (tell the user which), every note the tree shares lives at its lowest common ancestor, and `rkt check` reports nothing.

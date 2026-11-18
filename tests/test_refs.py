@@ -209,35 +209,31 @@ def test_read_only_key_pulls_but_fails_the_write_back(
     ), lines
 
 
-def test_pull_without_configuration_names_the_repository_it_is_run_from(
+def test_pull_from_a_sub_inquiry_pulls_the_trees_bibliography(
     synced: Tree,
 ) -> None:
     study = synced.child
-    (study / "references.bib").write_text("@article{kept2020,\n}\n")
-    (study / "docs").mkdir(exist_ok=True)
+    (synced.hub / "references.bib").write_text("@article{kept2020,\n}\n")
 
     result = synced.run_in(study / "docs", "refs", "pull")
 
     assert result.returncode == 1
     assert (
-        "framework: FAILED: no Zotero configuration in "
+        "demo: FAILED: no Zotero configuration in "
         f"{synced.tmp / 'config' / 'rkt' / 'config.yaml'}"
     ) in result.stdout
-    assert (study / "references.bib").read_text() == "@article{kept2020,\n}\n"
+    assert (synced.hub / "references.bib").read_text() == "@article{kept2020,\n}\n"
 
 
-def test_fetch_pulls_every_repository_before_retrieving(
+def test_fetch_pulls_the_bibliography_before_retrieving(
     synced: Tree, web: Web
 ) -> None:
     web.item([web.hub], **RAISSI)
-    web.item([web.framework], **KARNIADAKIS)
 
-    lines, ok = fetch(inquiry.tree(inquiry.load(synced.root)), [], web.library(), synced.pool)
+    lines, ok = fetch([inquiry.load(synced.root)], [], web.library(), synced.pool)
 
     assert ok, lines
     assert "raissi2019physics" in (synced.hub / "references.bib").read_text()
-    framework = synced.child / "references.bib"
-    assert "karniadakis2021physics" in framework.read_text()
     # What the pull wrote is what is retrieved.
     assert "papers/raissi2019physics.pdf" in lines
 
@@ -248,7 +244,7 @@ def test_fetch_with_zotero_unreachable_skips_the_pull(
     web.down = True
     (synced.hub / "references.bib").write_text("@article{kept2020,\n}\n")
 
-    lines, ok = fetch(inquiry.tree(inquiry.load(synced.root)), [], web.library(), synced.pool)
+    lines, ok = fetch([inquiry.load(synced.root)], [], web.library(), synced.pool)
 
     assert ok, lines
     assert [line for line in lines if line.startswith("zotero:")] == [
@@ -463,7 +459,7 @@ def test_add_without_configuration_says_so(synced: Tree) -> None:
     result = synced.run_in(synced.child, "refs", "add", "10.1000/x")
 
     assert result.returncode == 1
-    assert "framework: FAILED: no Zotero configuration" in result.stdout
+    assert "demo: FAILED: no Zotero configuration" in result.stdout
 
 
 def test_add_with_a_read_only_key_fails_with_a_clear_message(
@@ -496,7 +492,7 @@ def test_fetch_attaches_a_retrieved_pdf_to_its_item_when_asked(
     item = web.item([web.hub], **RAISSI)
 
     lines, ok = fetch(
-        inquiry.tree(inquiry.load(synced.root)), [Arxiv()], web.library(upload_pdfs=True)
+        [inquiry.load(synced.root)], [Arxiv()], web.library(upload_pdfs=True)
     )
 
     assert ok, lines
@@ -517,7 +513,7 @@ def test_fetch_attaches_a_retrieved_pdf_to_its_item_when_asked(
 def test_upload_is_off_by_default(synced: Tree, web: Web) -> None:
     web.item([web.hub], **RAISSI)
 
-    fetch(inquiry.tree(inquiry.load(synced.root)), [Arxiv()], web.library())
+    fetch([inquiry.load(synced.root)], [Arxiv()], web.library())
 
     assert len(web.items) == 1
 
@@ -527,7 +523,7 @@ def test_a_full_zotero_storage_is_a_warning(synced: Tree, web: Web) -> None:
     web.quota_full = True
 
     lines, ok = fetch(
-        inquiry.tree(inquiry.load(synced.root)), [Arxiv()], web.library(upload_pdfs=True)
+        [inquiry.load(synced.root)], [Arxiv()], web.library(upload_pdfs=True)
     )
 
     assert ok, lines

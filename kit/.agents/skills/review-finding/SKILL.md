@@ -7,7 +7,7 @@ description: Review findings adversarially before they are confirmed, by a blind
 
 A finding becomes `confirmed` only once a reviewer who knows nothing of the inquiry has tried to break it and failed. The reviewer is a fresh subagent, **blind**: it sees the claim and its evidence, and never this conversation, the inquiry's history, your reasoning, or what the user hopes the result is. You record its verdict; you do not argue it.
 
-1. **Gather**, for each finding to review: the finding note, and for each evidence item the file it points to at its commit (the phase note, the run's output and configuration or stamp, the derivation and its check, the source's page, the sub-inquiry's finding). Add the phase's protocol from `PLAN.md`, the rule packs `inquiry.yaml` selects (`rules/<pack>.md`), and the core rules (`AGENTS.md`, "Core rules"). Nothing else.
+1. **Gather**, for each finding to review: the finding note, and for each evidence item the file it names (the phase note, the run's output and configuration or stamp, the derivation and its check, the source's page, the sub-inquiry's finding). Add the phase's protocol from `PLAN.md`, the rule packs `inquiry.yaml` selects (`rules/<pack>.md`), and the core rules (`AGENTS.md`, "Core rules"). Nothing else.
 2. **Brief the reviewer.** Spawn one subagent for all the findings of the phase, on the smaller model (`model: sonnet`), with only those files and this brief:
 
    > You review research findings before they are recorded as confirmed. Try to break each one. Work through this checklist, citing the passage of the evidence for each problem:
